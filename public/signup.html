@@ -1,0 +1,209 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>QuizBattle | Sign Up</title>
+
+    <style>
+        * { box-sizing: border-box; }
+
+        body {
+            margin: 0;
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            padding: 20px;
+            background: #101522;
+            color: white;
+            font-family: Arial, sans-serif;
+        }
+
+        .card {
+            width: 100%;
+            max-width: 440px;
+            padding: 35px;
+            background: #1b2435;
+            border-radius: 16px;
+        }
+
+        h1 {
+            color: #ffcc45;
+            text-align: center;
+        }
+
+        p {
+            color: #aab4c5;
+            text-align: center;
+        }
+
+        input {
+            width: 100%;
+            padding: 14px;
+            margin-top: 15px;
+            background: #101522;
+            border: 1px solid #3d4b63;
+            border-radius: 8px;
+            color: white;
+            font-size: 15px;
+        }
+
+        button {
+            width: 100%;
+            padding: 14px;
+            margin-top: 22px;
+            border: none;
+            border-radius: 8px;
+            background: #ffcc45;
+            color: #101522;
+            font-size: 16px;
+            font-weight: bold;
+            cursor: pointer;
+        }
+
+        a { color: #ffcc45; }
+
+        .message {
+            margin-top: 15px;
+            color: #ffcc45;
+            text-align: center;
+        }
+
+        .back {
+            margin-top: 20px;
+            text-align: center;
+        }
+    </style>
+</head>
+
+<body>
+
+<div class="card">
+
+    <h1>⚡ QuizBattle</h1>
+    <p>Create your account and start playing!</p>
+
+    <form id="signupForm">
+
+        <input
+            type="text"
+            id="fullName"
+            placeholder="Full Name"
+            maxlength="60"
+            autocomplete="name"
+            required
+        >
+
+        <input
+            type="text"
+            id="username"
+            placeholder="Choose Username"
+            minlength="3"
+            maxlength="25"
+            pattern="[A-Za-z0-9_]+"
+            autocomplete="username"
+            required
+        >
+
+        <input
+            type="email"
+            id="email"
+            placeholder="Email Address"
+            maxlength="254"
+            autocomplete="email"
+            required
+        >
+
+        <input
+            type="password"
+            id="password"
+            placeholder="Create Password (minimum 10 characters)"
+            minlength="10"
+            maxlength="72"
+            autocomplete="new-password"
+            required
+        >
+
+        <input
+            type="password"
+            id="confirmPassword"
+            placeholder="Confirm Password"
+            maxlength="72"
+            autocomplete="new-password"
+            required
+        >
+
+        <button type="submit">Create Account</button>
+
+    </form>
+
+    <div class="message" id="message"></div>
+
+    <div class="back">
+        Already have an account?
+        <a href="/login.html">Login</a>
+    </div>
+
+</div>
+
+<script>
+
+document.getElementById("signupForm").addEventListener("submit", async (e) => {
+
+    e.preventDefault();
+
+    const fullName = document.getElementById("fullName").value.trim();
+    const username = document.getElementById("username").value.trim();
+    const email = document.getElementById("email").value.trim();
+    const password = document.getElementById("password").value;
+    const confirmPassword = document.getElementById("confirmPassword").value;
+
+    const message = document.getElementById("message");
+
+    if (password !== confirmPassword) {
+        message.textContent = "Passwords do not match.";
+        return;
+    }
+
+    message.textContent = "Creating your account...";
+
+    try {
+
+        const response = await fetch("/api/auth/register", {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json"
+            },
+            body: JSON.stringify({
+                fullName,
+                username,
+                email,
+                password
+            })
+        });
+
+        const result = await response.json();
+
+        if (!response.ok) {
+            message.textContent = result.message;
+            return;
+        }
+
+        message.textContent = "Account created successfully!";
+
+        window.location.href = result.redirect;
+
+    } catch (error) {
+
+        message.textContent = "Unable to connect to QuizBattle.";
+
+    }
+
+});
+
+</script>
+
+</body>
+</html>

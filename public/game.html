@@ -1,0 +1,337 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>QuizBattle - Game</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#101522;color:#fff;font-family:Arial,sans-serif}
+header{background:#1c2638;padding:18px 6%;display:flex;justify-content:space-between;align-items:center}
+header h2{color:#7895ff;margin:0}
+main{max-width:850px;margin:35px auto;padding:20px}
+.panel{background:#1c2638;border:1px solid #35445d;border-radius:14px;padding:25px;margin-bottom:20px}
+.top{display:flex;justify-content:space-between;gap:15px;flex-wrap:wrap;color:#bdc7d8}
+.progress{height:9px;background:#35445d;border-radius:20px;margin:18px 0;overflow:hidden}
+#progressBar{height:100%;width:0;background:#5578ff;transition:width .2s}
+#timer{font-size:26px;font-weight:bold;color:#91a9ff}
+#question{font-size:23px;line-height:1.5;margin:25px 0}
+.option{display:block;width:100%;padding:16px;margin:12px 0;background:#101522;border:1px solid #46536a;border-radius:9px;color:white;text-align:left;font-size:16px;cursor:pointer}
+.option:hover:not(:disabled){border-color:#7895ff;background:#26334b}
+.option:disabled{cursor:not-allowed;opacity:.9}
+.option.correct{background:#125d42;border-color:#35cf91}
+.option.wrong{background:#742f3c;border-color:#ff7184}
+button{padding:12px 18px;border:0;border-radius:8px;background:#5578ff;color:white;font-weight:bold;cursor:pointer}
+button:disabled{opacity:.5;cursor:not-allowed}
+#message{color:#ffb3b3;min-height:24px}
+#feedback{font-weight:bold;margin-top:15px}
+table{width:100%;border-collapse:collapse;margin-top:15px}
+th,td{text-align:left;padding:12px;border-bottom:1px solid #35445d}
+.hidden{display:none}
+.muted{color:#bdc7d8}
+@media(max-width:600px){main{padding:12px;margin:15px auto}.panel{padding:18px}#question{font-size:20px}}
+</style>
+</head>
+<body>
+<header>
+    <h2>QuizBattle</h2>
+    <button id="exitBtn">Exit Game</button>
+</header>
+
+<main>
+    <section class="panel">
+        <div class="top">
+            <span id="gameMode">QuizBattle</span>
+            <span id="questionCount">Question 0 / 10</span>
+            <span id="timer">15s</span>
+        </div>
+        <div class="progress"><div id="progressBar"></div></div>
+        <p class="muted" id="category"></p>
+        <h2 id="question">Connecting to game...</h2>
+        <div id="options"></div>
+        <p id="feedback"></p>
+        <p id="message"></p>
+    </section>
+
+    <section class="panel">
+        <h3>Leaderboard</h3>
+        <div id="leaderboard" class="muted">Scores will appear here.</div>
+    </section>
+
+    <section class="panel hidden" id="finishedPanel">
+        <h2>Game Completed!</h2>
+        <h3 id="winner"></h3>
+        <div id="finalLeaderboard"></div>
+        <button onclick="window.location.href='/dashboard.html'">Back to Dashboard</button>
+    </section>
+</main>
+
+<script src="/socket.io/socket.io.js"></script>
+<script>
+const params = new URLSearchParams(window.location.search);
+const matchId = Number(params.get("matchId"));
+const mode = params.get("mode") || "single";
+
+const socket = io();
+
+let currentQuestion = null;
+let timerInterval = null;
+let answered = false;
+let questionDeadline = null;
+
+const questionEl = document.getElementById("question");
+const optionsEl = document.getElementById("options");
+const timerEl = document.getElementById("timer");
+const feedbackEl = document.getElementById("feedback");
+const messageEl = document.getElementById("message");
+
+document.getElementById("gameMode").textContent =
+    mode === "multiplayer" ? "Multiplayer Battle" : "Single Player";
+
+function showMessage(text) {
+    messageEl.textContent = text || "";
+}
+
+function startTimer(seconds) {
+    clearInterval(timerInterval);
+    questionDeadline = Date.now() + seconds * 1000;
+
+    function update() {
+        const remaining = Math.max(
+            0,
+            Math.ceil((questionDeadline - Date.now()) / 1000)
+        );
+
+        timerEl.textContent = remaining + "s";
+
+        if (remaining <= 0) {
+            clearInterval(timerInterval);
+            if (!answered) {
+                answered = true;
+                disableOptions();
+                feedbackEl.textContent = "Time is up!";
+            }
+        }
+    }
+
+    update();
+    timerInterval = setInterval(update, 200);
+}
+
+function disableOptions() {
+    document.querySelectorAll(".option").forEach(button => {
+        button.disabled = true;
+    });
+}
+
+function displayQuestion(question, timeLeft) {
+    currentQuestion = question;
+    answered = false;
+
+    clearInterval(timerInterval);
+    feedbackEl.textContent = "";
+    showMessage("");
+
+    document.getElementById("questionCount").textContent =
+        `Question ${question.questionNumber} / ${question.totalQuestions}`;
+
+    document.getElementById("progressBar").style.width =
+        ((question.questionNumber - 1) / question.totalQuestions * 100) + "%";
+
+    document.getElementById("category").textContent =
+        `${question.category} • ${question.difficulty}`;
+
+    questionEl.textContent = question.question;
+    optionsEl.innerHTML = "";
+
+    question.options.forEach((option, index) => {
+        const button = document.createElement("button");
+        button.className = "option";
+        button.textContent = `${String.fromCharCode(65 + index)}. ${option}`;
+
+        button.addEventListener("click", () => submitAnswer(index));
+        optionsEl.appendChild(button);
+    });
+
+    startTimer(timeLeft);
+}
+
+function submitAnswer(selectedOption) {
+    if (!currentQuestion || answered) return;
+
+    if (Date.now() >= questionDeadline) {
+        answered = true;
+        disableOptions();
+        feedbackEl.textContent = "Time is up!";
+        return;
+    }
+
+    answered = true;
+    disableOptions();
+
+    socket.emit("submit-answer", {
+        matchId,
+        questionNumber: currentQuestion.questionNumber,
+        selectedOption
+    }, result => {
+        if (!result || !result.success) {
+            showMessage(result?.message || "Unable to submit answer.");
+            return;
+        }
+
+        feedbackEl.textContent = result.isCorrect
+            ? (result.earnedPoint
+                ? "Correct! You earned 1 point."
+                : "Correct! No competition point awarded.")
+            : "Incorrect answer.";
+    });
+}
+
+function displayResult(result) {
+    if (!result) return;
+
+    clearInterval(timerInterval);
+    disableOptions();
+
+    const buttons = document.querySelectorAll(".option");
+
+    buttons.forEach((button, index) => {
+        if (index === Number(result.correctOption)) {
+            button.classList.add("correct");
+        }
+    });
+
+    feedbackEl.textContent =
+        `Correct answer: ${String.fromCharCode(65 + Number(result.correctOption))}. ${currentQuestion.options[result.correctOption]}`;
+
+    if (result.leaderboard) {
+        displayLeaderboard(result.leaderboard);
+    }
+}
+
+function displayLeaderboard(players) {
+    const container = document.getElementById("leaderboard");
+
+    if (!players || players.length === 0) {
+        container.textContent = "No scores yet.";
+        return;
+    }
+
+    const table = document.createElement("table");
+    const head = document.createElement("tr");
+
+    ["Player", "Points", "Correct"].forEach(value => {
+        const th = document.createElement("th");
+        th.textContent = value;
+        head.appendChild(th);
+    });
+
+    table.appendChild(head);
+
+    players.forEach((player, index) => {
+        const tr = document.createElement("tr");
+        const values = [
+            `${index + 1}. ${player.full_name}`,
+            player.total_score,
+            player.correct_answers
+        ];
+
+        values.forEach(value => {
+            const td = document.createElement("td");
+            td.textContent = value;
+            tr.appendChild(td);
+        });
+
+        table.appendChild(tr);
+    });
+
+    container.innerHTML = "";
+    container.appendChild(table);
+}
+
+function showFinalResults(data) {
+    clearInterval(timerInterval);
+    document.getElementById("finishedPanel").classList.remove("hidden");
+    document.getElementById("progressBar").style.width = "100%";
+
+    const winner = data.winner;
+    document.getElementById("winner").textContent = winner
+        ? `Winner: ${winner.full_name} — ${winner.total_score} points`
+        : "Game completed!";
+
+    const container = document.getElementById("finalLeaderboard");
+    container.innerHTML = "";
+
+    const table = document.createElement("table");
+
+    data.leaderboard.forEach((player, index) => {
+        const tr = document.createElement("tr");
+        const td = document.createElement("td");
+        td.textContent =
+            `${index + 1}. ${player.full_name} — ${player.total_score} points (${player.correct_answers} correct)`;
+        tr.appendChild(td);
+        table.appendChild(tr);
+    });
+
+    container.appendChild(table);
+}
+
+socket.on("connect", () => {
+    if (!Number.isInteger(matchId) || matchId <= 0) {
+        showMessage("Invalid match ID. Return to the dashboard.");
+        return;
+    }
+
+    socket.emit("get-game-state", { matchId }, result => {
+        if (!result || !result.success) {
+            showMessage(result?.message || "Unable to load game.");
+            return;
+        }
+
+        displayQuestion(result.question, result.timeLeft);
+
+        if (result.revealed && result.result) {
+            displayResult({
+                ...result.result,
+                leaderboard: result.leaderboard
+            });
+        }
+    });
+});
+
+socket.on("new-question", data => {
+    displayQuestion(data, data.timeLimit || 15);
+});
+
+socket.on("answer-accepted", data => {
+    if (data.questionNumber === currentQuestion?.questionNumber) {
+        feedbackEl.textContent = data.isCorrect
+            ? (data.earnedPoint ? "Correct! +1 point." : "Correct!")
+            : "Incorrect answer.";
+    }
+});
+
+socket.on("question-result", data => {
+    displayResult(data);
+});
+
+socket.on("match-finished", data => {
+    showFinalResults(data);
+});
+
+socket.on("game-error", data => {
+    showMessage(data.message || "A game error occurred.");
+});
+
+socket.on("connect_error", () => {
+    showMessage("Unable to connect to the game server. Refresh the page.");
+});
+
+document.getElementById("exitBtn").addEventListener("click", () => {
+    clearInterval(timerInterval);
+    window.location.href = "/dashboard.html";
+});
+</script>
+</body>
+</html>
